@@ -10,7 +10,8 @@
       {
         "imports": {
           "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+          "d3-delaunay": "https://cdn.jsdelivr.net/npm/d3-delaunay@6.0.4/+esm"
         }
       }
     </script>
@@ -46,12 +47,26 @@
           <div>
             <h2 class="text-lg font-semibold">Where were the photos taken?</h2>
             <p class="text-xs text-neutral-500">
-              Seen from above, from the matched points. A sketch: distances are
-              relative and the lenses are guessed.
+              From the matched points (the plan is seen from above). A sketch:
+              distances are relative and the lenses are guessed.
             </p>
           </div>
           <label class="flex items-center gap-2 text-sm whitespace-nowrap cursor-pointer">
             <input id="view3d" type="checkbox" /> 3D view
+          </label>
+        </div>
+        <div id="layers" class="hidden flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="points" checked /> points
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="surface" /> surface
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="wireframe" /> wireframe
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="photo" checked /> your photo on the surface
           </label>
         </div>
         <svg id="plan" class="w-full h-96 bg-neutral-50 rounded"></svg>
@@ -277,14 +292,147 @@
 
       let three = null;
       let renderer = null;
+      let layers = {};
+      /** a point is the scene size divided by this */
+      const POINT_SIZE = 60;
+      /** triangles with an edge longer than this times the median are left out:
+       * they jump from one surface to another */
+      const LONGEST = 2.5;
 
-      // three.js is only downloaded the first time this runs
+      // the visible layers are always what the checkboxes say
+      function showLayers() {
+        for (const box of document.querySelectorAll("#layers input")) {
+          const layer = layers[box.dataset.layer];
+          box.disabled = !layer;
+          if (layer) layer.visible = box.checked;
+        }
+      }
+
+      // your photo as the page shows it, or null when the browser cannot read it
+      async function queryPhoto() {
+        const img = new Image();
+        img.src = $("preview").src;
+        try {
+          await img.decode();
+          return img;
+        } catch {
+          return null;
+        }
+      }
+
+      // the points and surfaces through them. Every point is a keypoint of your
+      // photo, so projecting it through your camera (at the origin) gives its
+      // place in the photo: that place is its colour and its texture coordinate
+      async function buildLayers(THREE, Delaunay, data, size) {
+        const count = data.points.length;
+        const positions = new THREE.Float32BufferAttribute(data.points.flat(), 3);
+        const query = data.cameras[0];
+        const forward = new THREE.Vector3(...query.forward);
+        const up = new THREE.Vector3(...query.up);
+        const right = forward.clone().cross(up);
+        const tan = Math.tan((query.fov * Math.PI) / 360);
+        const screen = new Float64Array(count * 2);
+        const uv = new Float32Array(count * 2);
+        const p = new THREE.Vector3();
+        for (let i = 0; i < count; i++) {
+          p.fromBufferAttribute(positions, i);
+          const z = p.dot(forward);
+          const x = p.dot(right) / (z * tan * query.aspect);
+          const y = p.dot(up) / (z * tan);
+          screen.set([x * query.aspect, y], i * 2);
+          uv.set([(x + 1) / 2, (y + 1) / 2], i * 2);
+        }
+
+        const img = await queryPhoto();
+        const colours = new Float32Array(count * 3).fill(0.8);
+        if (img) {
+          const canvas = Object.assign(document.createElement("canvas"), {
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+          });
+          const context = canvas.getContext("2d");
+          context.drawImage(img, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const colour = new THREE.Color();
+          const clamp = (v, n) => Math.min(n - 1, Math.max(0, Math.round(v * n)));
+          for (let i = 0; i < count; i++) {
+            const px = clamp(uv[i * 2], canvas.width);
+            const py = clamp(1 - uv[i * 2 + 1], canvas.height);
+            const k = (py * canvas.width + px) * 4;
+            colour.setRGB(pixels[k] / 255, pixels[k + 1] / 255, pixels[k + 2] / 255, THREE.SRGBColorSpace);
+            colours.set([colour.r, colour.g, colour.b], i * 3);
+          }
+        }
+        const colourAttribute = new THREE.Float32BufferAttribute(colours, 3);
+
+        const cloud = new THREE.BufferGeometry();
+        cloud.setAttribute("position", positions);
+        cloud.setAttribute("color", colourAttribute);
+        const dot = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+        const pen = dot.getContext("2d");
+        pen.arc(32, 32, 30, 0, 2 * Math.PI);
+        pen.fillStyle = "#fff";
+        pen.fill();
+        const points = new THREE.Points(
+          cloud,
+          new THREE.PointsMaterial({
+            vertexColors: true,
+            size: size / POINT_SIZE,
+            map: new THREE.CanvasTexture(dot),
+            alphaTest: 0.5,
+          }),
+        );
+
+        // triangles over your photo, without the long ones
+        const triangles = new Delaunay(screen).triangles;
+        const q = new THREE.Vector3();
+        const length = (a, b) =>
+          p.fromBufferAttribute(positions, a).distanceTo(q.fromBufferAttribute(positions, b));
+        const longest = [];
+        for (let i = 0; i < triangles.length; i += 3) {
+          const [a, b, c] = triangles.subarray(i, i + 3);
+          longest.push(Math.max(length(a, b), length(b, c), length(c, a)));
+        }
+        const limit = LONGEST * [...longest].sort((x, y) => x - y)[longest.length >> 1];
+        const index = [];
+        longest.forEach((l, t) => l < limit && index.push(...triangles.subarray(t * 3, t * 3 + 3)));
+        const mesh = new THREE.BufferGeometry();
+        mesh.setAttribute("position", positions);
+        mesh.setAttribute("color", colourAttribute);
+        mesh.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        mesh.setIndex(index);
+
+        const found = {
+          points,
+          surface: new THREE.Mesh(
+            mesh,
+            new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+          ),
+          wireframe: new THREE.LineSegments(
+            new THREE.WireframeGeometry(mesh),
+            new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.35 }),
+          ),
+        };
+        if (img) {
+          const texture = new THREE.Texture(img);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.needsUpdate = true;
+          found.photo = new THREE.Mesh(
+            mesh,
+            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }),
+          );
+        }
+        return found;
+      }
+
+      // three.js and d3-delaunay are only downloaded the first time this runs
       async function drawScene(data) {
         three ??= await Promise.all([
           import("three"),
           import("three/addons/controls/OrbitControls.js"),
+          import("d3-delaunay"),
         ]);
-        const [THREE, { OrbitControls }] = three;
+        const [THREE, { OrbitControls }, { Delaunay }] = three;
         const box = $("scene");
         if (renderer) {
           renderer.setAnimationLoop(null);
@@ -296,17 +444,10 @@
 
         const { centre, size } = extent(data);
         const scene = new THREE.Scene();
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute(
-          "position",
-          new THREE.Float32BufferAttribute(data.points.flat(), 3),
-        );
-        scene.add(
-          new THREE.Points(
-            geometry,
-            new THREE.PointsMaterial({ color: 0xd4d4d4, size: size / 150 }),
-          ),
-        );
+        scene.background = new THREE.Color(0x171717);
+        layers = await buildLayers(THREE, Delaunay, data, size);
+        scene.add(...Object.values(layers));
+        showLayers();
 
         const textures = new THREE.TextureLoader();
         for (const c of data.cameras) {
@@ -369,12 +510,15 @@
         const on = event.target.checked;
         $("plan").classList.toggle("hidden", on);
         $("scene").classList.toggle("hidden", !on);
+        $("layers").classList.toggle("hidden", !on);
         if (!on) {
           renderer?.setAnimationLoop(null);
           return;
         }
         openScene();
       });
+
+      $("layers").addEventListener("change", showLayers);
 
       async function openScene() {
         if (!poses) return;
