@@ -1,0 +1,36 @@
+name: Publish built images
+
+on:
+  push:
+    tags: ['v*']
+  schedule:
+    - cron: '0 3 * * 1' 
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Rebuild the latest release with fresh base image and packages
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    uses: GhentCDH/.github/.github/workflows/ghcr-publish.yaml@v2
+    with:
+      image: ghentcdh/glashelder
+      file: Dockerfile.serve
+      build-args: TORCH=cpu
+      push: ${{ github.event_name != 'pull_request' }}
+
+  publish-cuda:
+    permissions:
+      contents: read
+      packages: write
+    uses: GhentCDH/.github/.github/workflows/ghcr-publish.yaml@v2
+    with:
+      image: ghentcdh/glashelder-cuda
+      file: Dockerfile.serve
+      build-args: TORCH=cuda
+      push: ${{ github.event_name != 'pull_request' }}
