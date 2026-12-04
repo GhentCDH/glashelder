@@ -67,6 +67,10 @@ COMMANDS: dict[str, tuple[str, str]] = {
         "glashelder.setup:setup",
         "Answer a few questions and write glashelder.toml.",
     ),
+    "unstir": (
+        "unstir.cli:unstir",
+        "Match glass plates to reference photos of the same building.",
+    ),
 }
 
 
@@ -133,6 +137,24 @@ def cli_defaults() -> dict:
             ml_model=paths.ml_model,
         ),
     }
+    unstir = defaults_for(settings.unstir)
+    lists = {
+        "cluster_ids": "cluster",
+        "groups": "group",
+        "without_groups": "without_group",
+    }
+    unstir_images = given(
+        store=settings.unstir.store,
+        plate_images=paths.images.glashelder,
+        reference_images=settings.unstir.reference_images,
+    )
+    unstir_collections = {
+        **unstir_images,
+        **given(
+            plate_embeddings=settings.unstir.plate_embeddings,
+            reference_embeddings=settings.unstir.reference_embeddings,
+        ),
+    }
     embedding = defaults_for(settings.embed)
     ocr_options = {k: v for k, v in defaults_for(settings.ocr).items() if k != "cache"}
     ocr_no_concurrency = {k: v for k, v in ocr_options.items() if k != "concurrency"}
@@ -195,6 +217,22 @@ def cli_defaults() -> dict:
                 csv_path=settings.glaswacht.results,
                 images_dir=settings.glaswacht.images,
             ),
+        },
+        "unstir": {
+            "match": {
+                **{k: v for k, v in unstir.items() if k not in lists},
+                **given(clusters=paths.clusters, plate_images=paths.images.glashelder),
+                # comma separated settings, for options that can be repeated
+                **{
+                    flag: [value]
+                    for name, flag in lists.items()
+                    if (value := unstir.get(name))
+                },
+            },
+            "decide": unstir_images,
+            "sample": unstir_images,
+            "precompute": unstir_collections,
+            "lookup": unstir_collections,
         },
         "ocr": {
             "one": ocr_no_concurrency,

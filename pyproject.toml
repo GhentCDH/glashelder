@@ -17,6 +17,7 @@ dependencies = [
     "artmatcher",
     "artscraper",
     "ocr",
+    "unstir",
     "click>=8.3.1",
     "python-dotenv>=1.1.0",
     "rich>=13.9.4",
@@ -37,6 +38,7 @@ artmatcher = { workspace = true }
 embed = { workspace = true }
 ocr = { workspace = true }
 artscraper = { workspace = true }
+unstir = { workspace = true }
 
 [tool.uv.workspace]
 members = [
@@ -48,11 +50,14 @@ members = [
     "embed",
     "ocr",
     "artscraper",
+    "unstir",
 ]
 
 [tool.ruff]
 line-length = 88
 target-version = "py313"
+# vendored as published, so it can be compared with its source
+extend-exclude = ["embed/src/embed/models/megaloc_model.py"]
 
 [tool.ruff.lint]
 select = [
@@ -89,6 +94,7 @@ known-first-party = [
     "glaswacht",
     "ocr",
     "artscraper",
+    "unstir",
 ]
 
 [tool.ty.environment]
@@ -101,7 +107,11 @@ root = [
     "embed",
     "ocr",
     "artscraper",
+    "unstir",
 ]
+
+[tool.ty.src]
+exclude = ["embed/src/embed/models/megaloc_model.py"]
 
 [build-system]
 requires = ["uv_build>=0.9.14,<0.13"]

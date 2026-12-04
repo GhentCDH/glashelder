@@ -173,6 +173,35 @@ class Artscraper:
 
 
 @dataclass(slots=True)
+class Unstir:
+    store: Path | None = unset(example="glashelder/matches/onroerend-kerken.matches")
+    """Match store of `unstir match`: every score, and the last decisions."""
+    cluster_ids: str | None = unset(example="53,60,61,74,84,85")
+    """Clusters of `paths.clusters` whose plates `unstir match` uses, comma
+    separated. Unset, and no `groups`: every plate."""
+    groups: str | None = unset(example="architectuur,topografie")
+    """Cluster groups (from `cluster serve`) whose plates `unstir match` uses,
+    comma separated, together with `cluster_ids`."""
+    without_groups: str | None = unset(example="interieur")
+    """Groups whose clusters `unstir match` leaves out, comma separated."""
+    soft: bool = False
+    """Also match the noise plates whose strongest soft cluster is chosen."""
+    plate_embeddings: Path | None = unset(
+        example="glashelder/embeddings/glashelder-dino.store"
+    )
+    """Embeddings of the glass plates that `unstir match` uses to find candidate
+    references. Use a model that is good at the same place from another view (DINOv2)."""
+    reference_embeddings: Path | None = unset(
+        example="glashelder/embeddings/onroerend-dino.store"
+    )
+    """Embeddings of the reference photos, made with the same model as the plates."""
+    reference_images: Path | None = unset(example="glashelder/onroerend/kerken")
+    """Directory holding the reference photos."""
+    top_k: int = 20
+    """Candidate references per plate that `unstir match` matches."""
+
+
+@dataclass(slots=True)
 class Config:
     secret: str | None = None
     """Secret for the serve commands' authentication. Unset means a random one
@@ -185,6 +214,7 @@ class Config:
     glaswacht: Glaswacht = field(default_factory=Glaswacht)
     ocr: Ocr = field(default_factory=Ocr)
     artscraper: Artscraper = field(default_factory=Artscraper)
+    unstir: Unstir = field(default_factory=Unstir)
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":

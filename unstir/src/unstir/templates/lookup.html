@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Which building is this?</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- only resolved when the 3D view is opened: nothing is downloaded before -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+          "d3-delaunay": "https://cdn.jsdelivr.net/npm/d3-delaunay@6.0.4/+esm"
+        }
+      }
+    </script>
+  </head>
+  <body class="min-h-screen bg-neutral-100 text-neutral-900">
+    <main class="max-w-5xl mx-auto p-4 space-y-6">
+      <header class="space-y-1">
+        <h1 class="text-2xl font-semibold">Which building is this?</h1>
+        <p class="text-sm text-neutral-600">
+          Take or choose a photo of a building. It is compared with
+          {{ collections | join(" and ") }}: the {{ top_k }} most similar images of
+          each are checked point by point.
+        </p>
+      </header>
+
+      <section class="bg-white rounded-lg shadow p-4 flex flex-col sm:flex-row gap-4 items-start">
+        <div class="flex flex-col gap-2 w-full sm:w-auto">
+          <label class="cursor-pointer text-center px-4 py-3 rounded bg-neutral-900 text-white font-medium">
+            Take a photo
+            <input id="camera" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+          <label class="cursor-pointer text-center px-4 py-3 rounded bg-neutral-200 font-medium">
+            Choose a file
+            <input id="file" type="file" accept="image/*" class="hidden" />
+          </label>
+        </div>
+        <img id="preview" class="hidden max-h-64 rounded object-contain" alt="your photo" />
+        <p id="status" class="text-sm text-neutral-600"></p>
+      </section>
+
+      <section id="poses" class="hidden bg-white rounded-lg shadow p-4 space-y-3">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h2 class="text-lg font-semibold">Where were the photos taken?</h2>
+            <p class="text-xs text-neutral-500">
+              From the matched points (the plan is seen from above). A sketch:
+              distances are relative and the lenses are guessed.
+            </p>
+          </div>
+          <label class="flex items-center gap-2 text-sm whitespace-nowrap cursor-pointer">
+            <input id="view3d" type="checkbox" /> 3D view
+          </label>
+        </div>
+        <div id="layers" class="hidden flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="points" checked /> points
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="surface" /> surface
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="wireframe" /> wireframe
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input type="checkbox" data-layer="photo" checked /> your photo on the surface
+          </label>
+        </div>
+        <svg id="plan" class="w-full h-96 bg-neutral-50 rounded"></svg>
+        <div id="scene" class="hidden w-full h-96 bg-neutral-900 rounded"></div>
+        <ol id="cameras" class="text-xs space-y-0.5"></ol>
+      </section>
+
+      <div id="results" class="space-y-6"></div>
+
+      <p id="feedback-note" class="hidden text-xs text-neutral-500">
+        Is an image the same building as yours? Tell us with the buttons under it:
+        that helps to make the matching better. Your photo is only stored when you
+        use these buttons, made smaller and without its location data.
+      </p>
+    </main>
+
+    <template id="collection">
+      <section class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="verdict px-4 py-3 text-white">
+          <h2 class="text-lg font-semibold"></h2>
+          <p class="reason text-sm opacity-90"></p>
+        </div>
+        <ol class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4"></ol>
+      </section>
+    </template>
+
+    <template id="candidate">
+      <li class="rounded border overflow-hidden flex flex-col">
+        <a target="_blank" class="block bg-black aspect-square">
+          <img class="w-full h-full object-contain" loading="lazy" />
+        </a>
+        <div class="p-2 text-xs space-y-0.5">
+          <p class="badge font-semibold"></p>
+          <p class="name font-medium break-words"></p>
+          <p class="place text-neutral-600"></p>
+          <p class="scores text-neutral-500"></p>
+          <a class="uri text-blue-700 underline hidden" target="_blank">Onroerend Erfgoed</a>
+        </div>
+        <div class="mt-auto grid grid-cols-2 border-t text-xs">
+          <button data-verdict="same" class="py-2 hover:bg-emerald-50">Same building</button>
+          <button data-verdict="different" class="py-2 border-l hover:bg-rose-50">Different</button>
+        </div>
+      </li>
+    </template>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      function show(result) {
+        const results = $("results");
+        results.replaceChildren();
+        for (const collection of result.collections) {
+          const node = $("collection").content.cloneNode(true);
+          const verdict = node.querySelector(".verdict");
+          verdict.classList.add(collection.match ? "bg-emerald-700" : "bg-neutral-600");
+          const count = collection.matches > 1 ? ` (${collection.matches} images)` : "";
+          node.querySelector("h2").textContent =
+            `${collection.title}: ${collection.match ? "MATCH" + count : "NO MATCH"}`;
+          node.querySelector(".reason").textContent = collection.reason;
+          const list = node.querySelector("ol");
+          collection.top.forEach((c, i) => {
+            const item = $("candidate").content.cloneNode(true);
+            const li = item.querySelector("li");
+            if (c.is_match) li.classList.add("ring-4", "ring-emerald-600");
+            item.querySelector("a").href = `full/${collection.key}/${c.row}`;
+            item.querySelector("img").src = `thumb/${collection.key}/${c.row}?size=400`;
+            const badge = item.querySelector(".badge");
+            badge.textContent = c.is_match ? "✓ match" : `#${i + 1}`;
+            if (c.is_match) badge.classList.add("text-emerald-700");
+            item.querySelector(".name").textContent = c.name || c.file;
+            item.querySelector(".place").textContent = c.location || "";
+            item.querySelector(".scores").textContent =
+              `${c.f_inliers} points fit (${Math.round(c.ratio * 100)}%), ` +
+              `similarity ${c.similarity.toFixed(2)}`;
+            if (c.uri) {
+              const uri = item.querySelector(".uri");
+              uri.href = c.uri;
+              uri.classList.remove("hidden");
+            }
+            for (const button of item.querySelectorAll("button[data-verdict]")) {
+              button.addEventListener("click", () =>
+                judge(li, button, result.query, collection.key, c.row),
+              );
+            }
+            list.appendChild(item);
+          });
+          results.appendChild(node);
+        }
+        $("feedback-note").classList.remove("hidden");
+        showPoses(result.poses);
+      }
+
+      const COLOURS = {
+        query: "#171717",
+        placed: "#047857",
+        unscaled: "#047857",
+        "same-spot": "#b45309",
+      };
+      const NOTES = {
+        query: "",
+        placed: "",
+        unscaled: " (direction known, distance a guess)",
+        "same-spot": " (taken from about the same place as yours)",
+      };
+      const label = (i) => (i === 0 ? "you" : String(i));
+      const picture = (c) =>
+        c.key === null ? $("preview").src : `thumb/${c.key}/${c.row}?size=256`;
+
+      // the image plane of a camera at `depth`: its centre and half extents,
+      // as [x, y, z] arrays
+      function imagePlane(c, depth) {
+        const [f, u] = [c.forward, c.up];
+        const right = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
+        const half = depth * Math.tan((c.fov * Math.PI) / 360);
+        return {
+          centre: c.position.map((p, k) => p + f[k] * depth),
+          right: right.map((r) => (r * half * c.aspect)),
+          up: u.map((v) => v * half),
+        };
+      }
+      let poses = null;
+
+      function showPoses(data) {
+        poses = data && data.cameras.length > 1 ? data : null;
+        $("poses").classList.toggle("hidden", !poses);
+        if (!poses) return;
+        drawPlan(poses);
+        $("cameras").replaceChildren(
+          ...poses.cameras.map((c, i) => {
+            const li = document.createElement("li");
+            const where = c.collection ? `, ${c.collection}` : "";
+            li.innerHTML = `<span class="inline-block w-8 font-semibold"></span>`;
+            li.firstChild.textContent = label(i);
+            li.firstChild.style.color = COLOURS[c.status];
+            li.append(`${c.name}${where}${NOTES[c.status]}`);
+            return li;
+          }),
+        );
+        if ($("view3d").checked) openScene();
+      }
+
+      // centre and size of everything to draw
+      function extent(data) {
+        const all = [...data.points, ...data.cameras.map((c) => c.position)];
+        const low = [0, 1, 2].map((k) => Math.min(...all.map((p) => p[k])));
+        const high = [0, 1, 2].map((k) => Math.max(...all.map((p) => p[k])));
+        const size = Math.max(...high.map((h, k) => h - low[k])) || 1;
+        return { centre: low.map((l, k) => (l + high[k]) / 2), size };
+      }
+
+      function svg(parent, tag, attributes) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+        parent.appendChild(node);
+        return node;
+      }
+
+      // top-down: x to the right, z down the page, so your photo looks up the page
+      function drawPlan(data) {
+        const plan = $("plan");
+        plan.replaceChildren();
+        const { centre, size } = extent(data);
+        const side = size * 1.2;
+        plan.setAttribute(
+          "viewBox",
+          `${centre[0] - side / 2} ${centre[2] - side / 2} ${side} ${side}`,
+        );
+        svg(plan, "path", {
+          d: data.points.map((p) => `M${p[0]} ${p[2]}h0`).join(""),
+          stroke: "#a3a3a3",
+          "stroke-width": side / 150,
+          "stroke-linecap": "round",
+        });
+        data.cameras.forEach((c, i) => {
+          const [x, , z] = c.position;
+          const colour = COLOURS[c.status];
+          // seen from above, the field of view is a wedge and the image plane
+          // its far edge; the photo is shown upright at that edge
+          const plane = imagePlane(c, side / 8);
+          const [a, b] = [1, -1].map((s) => [
+            plane.centre[0] + s * plane.right[0],
+            plane.centre[2] + s * plane.right[2],
+          ]);
+          svg(plan, "path", {
+            d: `M${x} ${z}L${a[0]} ${a[1]}L${b[0]} ${b[1]}Z`,
+            fill: colour,
+            "fill-opacity": 0.12,
+            stroke: colour,
+            "stroke-width": side / 400,
+            "stroke-dasharray": c.status === "unscaled" ? `${side / 80}` : "none",
+          });
+          const width = side / 9;
+          const height = width / c.aspect;
+          const [px, pz] = [plane.centre[0], plane.centre[2]];
+          svg(plan, "image", {
+            href: picture(c),
+            x: px - width / 2,
+            y: pz - height / 2,
+            width,
+            height,
+            preserveAspectRatio: "xMidYMid slice",
+          });
+          svg(plan, "rect", {
+            x: px - width / 2,
+            y: pz - height / 2,
+            width,
+            height,
+            fill: "none",
+            stroke: colour,
+            "stroke-width": side / 400,
+          });
+          svg(plan, "circle", { cx: x, cy: z, r: side / 100, fill: colour });
+          const text = svg(plan, "text", {
+            x: x + side / 50,
+            y: z - side / 50,
+            "font-size": side / 30,
+            fill: colour,
+          });
+          text.textContent = label(i);
+          svg(text, "title", {}).textContent = c.name;
+        });
+      }
+
+      let three = null;
+      let renderer = null;
+      let layers = {};
+      /** a point is the scene size divided by this */
+      const POINT_SIZE = 60;
+      /** triangles with an edge longer than this times the median are left out:
+       * they jump from one surface to another */
+      const LONGEST = 2.5;
+
+      // the visible layers are always what the checkboxes say
+      function showLayers() {
+        for (const box of document.querySelectorAll("#layers input")) {
+          const layer = layers[box.dataset.layer];
+          box.disabled = !layer;
+          if (layer) layer.visible = box.checked;
+        }
+      }
+
+      // your photo as the page shows it, or null when the browser cannot read it
+      async function queryPhoto() {
+        const img = new Image();
+        img.src = $("preview").src;
+        try {
+          await img.decode();
+          return img;
+        } catch {
+          return null;
+        }
+      }
+
+      // the points and surfaces through them. Every point is a keypoint of your
+      // photo, so projecting it through your camera (at the origin) gives its
+      // place in the photo: that place is its colour and its texture coordinate
+      async function buildLayers(THREE, Delaunay, data, size) {
+        const count = data.points.length;
+        const positions = new THREE.Float32BufferAttribute(data.points.flat(), 3);
+        const query = data.cameras[0];
+        const forward = new THREE.Vector3(...query.forward);
+        const up = new THREE.Vector3(...query.up);
+        const right = forward.clone().cross(up);
+        const tan = Math.tan((query.fov * Math.PI) / 360);
+        const screen = new Float64Array(count * 2);
+        const uv = new Float32Array(count * 2);
+        const p = new THREE.Vector3();
+        for (let i = 0; i < count; i++) {
+          p.fromBufferAttribute(positions, i);
+          const z = p.dot(forward);
+          const x = p.dot(right) / (z * tan * query.aspect);
+          const y = p.dot(up) / (z * tan);
+          screen.set([x * query.aspect, y], i * 2);
+          uv.set([(x + 1) / 2, (y + 1) / 2], i * 2);
+        }
+
+        const img = await queryPhoto();
+        const colours = new Float32Array(count * 3).fill(0.8);
+        if (img) {
+          const canvas = Object.assign(document.createElement("canvas"), {
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+          });
+          const context = canvas.getContext("2d");
+          context.drawImage(img, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const colour = new THREE.Color();
+          const clamp = (v, n) => Math.min(n - 1, Math.max(0, Math.round(v * n)));
+          for (let i = 0; i < count; i++) {
+            const px = clamp(uv[i * 2], canvas.width);
+            const py = clamp(1 - uv[i * 2 + 1], canvas.height);
+            const k = (py * canvas.width + px) * 4;
+            colour.setRGB(pixels[k] / 255, pixels[k + 1] / 255, pixels[k + 2] / 255, THREE.SRGBColorSpace);
+            colours.set([colour.r, colour.g, colour.b], i * 3);
+          }
+        }
+        const colourAttribute = new THREE.Float32BufferAttribute(colours, 3);
+
+        const cloud = new THREE.BufferGeometry();
+        cloud.setAttribute("position", positions);
+        cloud.setAttribute("color", colourAttribute);
+        const dot = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
+        const pen = dot.getContext("2d");
+        pen.arc(32, 32, 30, 0, 2 * Math.PI);
+        pen.fillStyle = "#fff";
+        pen.fill();
+        const points = new THREE.Points(
+          cloud,
+          new THREE.PointsMaterial({
+            vertexColors: true,
+            size: size / POINT_SIZE,
+            map: new THREE.CanvasTexture(dot),
+            alphaTest: 0.5,
+          }),
+        );
+
+        // triangles over your photo, without the long ones
+        const triangles = new Delaunay(screen).triangles;
+        const q = new THREE.Vector3();
+        const length = (a, b) =>
+          p.fromBufferAttribute(positions, a).distanceTo(q.fromBufferAttribute(positions, b));
+        const longest = [];
+        for (let i = 0; i < triangles.length; i += 3) {
+          const [a, b, c] = triangles.subarray(i, i + 3);
+          longest.push(Math.max(length(a, b), length(b, c), length(c, a)));
+        }
+        const limit = LONGEST * [...longest].sort((x, y) => x - y)[longest.length >> 1];
+        const index = [];
+        longest.forEach((l, t) => l < limit && index.push(...triangles.subarray(t * 3, t * 3 + 3)));
+        const mesh = new THREE.BufferGeometry();
+        mesh.setAttribute("position", positions);
+        mesh.setAttribute("color", colourAttribute);
+        mesh.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        mesh.setIndex(index);
+
+        const found = {
+          points,
+          surface: new THREE.Mesh(
+            mesh,
+            new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+          ),
+          wireframe: new THREE.LineSegments(
+            new THREE.WireframeGeometry(mesh),
+            new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.35 }),
+          ),
+        };
+        if (img) {
+          const texture = new THREE.Texture(img);
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.needsUpdate = true;
+          found.photo = new THREE.Mesh(
+            mesh,
+            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }),
+          );
+        }
+        return found;
+      }
+
+      // three.js and d3-delaunay are only downloaded the first time this runs
+      async function drawScene(data) {
+        three ??= await Promise.all([
+          import("three"),
+          import("three/addons/controls/OrbitControls.js"),
+          import("d3-delaunay"),
+        ]);
+        const [THREE, { OrbitControls }, { Delaunay }] = three;
+        const box = $("scene");
+        if (renderer) {
+          renderer.setAnimationLoop(null);
+          renderer.dispose();
+        }
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(box.clientWidth, box.clientHeight);
+        box.replaceChildren(renderer.domElement);
+
+        const { centre, size } = extent(data);
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x171717);
+        layers = await buildLayers(THREE, Delaunay, data, size);
+        scene.add(...Object.values(layers));
+        showLayers();
+
+        const textures = new THREE.TextureLoader();
+        for (const c of data.cameras) {
+          const at = new THREE.Vector3(...c.position);
+          const plane = imagePlane(c, size / 5);
+          const centre = new THREE.Vector3(...plane.centre);
+          const right = new THREE.Vector3(...plane.right);
+          const up = new THREE.Vector3(...plane.up);
+          const corners = [
+            [-1, -1],
+            [1, -1],
+            [1, 1],
+            [-1, 1],
+          ].map(([sx, sy]) =>
+            centre.clone().addScaledVector(right, sx).addScaledVector(up, sy),
+          );
+          const lines = corners.flatMap((corner, k) => [
+            at,
+            corner,
+            corner,
+            corners[(k + 1) % 4],
+          ]);
+          scene.add(
+            new THREE.LineSegments(
+              new THREE.BufferGeometry().setFromPoints(lines),
+              new THREE.LineBasicMaterial({ color: COLOURS[c.status] }),
+            ),
+          );
+
+          // the photo on the image plane, facing the camera: local x is the
+          // camera's right, y its up, and z (the plane's normal) points back
+          const texture = textures.load(picture(c));
+          texture.colorSpace = THREE.SRGBColorSpace;
+          const photo = new THREE.Mesh(
+            new THREE.PlaneGeometry(2 * right.length(), 2 * up.length()),
+            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }),
+          );
+          const back = new THREE.Vector3(...c.forward).negate();
+          photo.quaternion.setFromRotationMatrix(
+            new THREE.Matrix4().makeBasis(right.clone().normalize(), up.clone().normalize(), back),
+          );
+          photo.position.copy(centre);
+          scene.add(photo);
+        }
+
+        const camera = new THREE.PerspectiveCamera(
+          50,
+          box.clientWidth / box.clientHeight,
+          size / 1000,
+          size * 100,
+        );
+        camera.position.set(centre[0], centre[1] + size * 0.8, centre[2] + size * 1.2);
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(...centre);
+        controls.update();
+        renderer.setAnimationLoop(() => renderer.render(scene, camera));
+      }
+
+      $("view3d").addEventListener("change", async (event) => {
+        const on = event.target.checked;
+        $("plan").classList.toggle("hidden", on);
+        $("scene").classList.toggle("hidden", !on);
+        $("layers").classList.toggle("hidden", !on);
+        if (!on) {
+          renderer?.setAnimationLoop(null);
+          return;
+        }
+        openScene();
+      });
+
+      $("layers").addEventListener("change", showLayers);
+
+      async function openScene() {
+        if (!poses) return;
+        try {
+          await drawScene(poses);
+        } catch (error) {
+          $("scene").textContent = `The 3D view could not load: ${error.message}`;
+        }
+      }
+
+      const CHOSEN = { same: "bg-emerald-600", different: "bg-rose-600" };
+
+      async function judge(li, button, query, collection, row) {
+        const verdict = button.dataset.verdict;
+        try {
+          await request("feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query, collection, row, verdict }),
+          });
+        } catch (error) {
+          alert(`Not saved: ${error.message}`);
+          return;
+        }
+        for (const other of li.querySelectorAll("button[data-verdict]")) {
+          const chosen = other === button;
+          other.classList.toggle(CHOSEN[other.dataset.verdict], chosen);
+          other.classList.toggle("text-white", chosen);
+        }
+      }
+
+      // the JSON answer, or an error that says what came back instead
+      async function request(url, options) {
+        const response = await fetch(url, options);
+        const text = await response.text();
+        let body;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          const what = text.trim() ? text.trim().slice(0, 200) : "an empty answer";
+          throw new Error(`HTTP ${response.status} ${response.statusText}: ${what}`);
+        }
+        if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+        return body;
+      }
+
+      async function send(file) {
+        if (!file) return;
+        $("preview").src = URL.createObjectURL(file);
+        $("preview").classList.remove("hidden");
+        $("results").replaceChildren();
+        showPoses(null);
+        $("status").textContent = "Comparing, this can take a while…";
+        const body = new FormData();
+        body.append("image", file);
+        $("feedback-note").classList.add("hidden");
+        try {
+          const result = await request("lookup", { method: "POST", body });
+          $("status").textContent = `Done in ${result.seconds} s.`;
+          show(result);
+        } catch (error) {
+          $("status").textContent = `Something went wrong: ${error.message}`;
+        }
+      }
+
+      for (const id of ["camera", "file"]) {
+        $(id).addEventListener("change", (event) => {
+          send(event.target.files[0]);
+          event.target.value = "";
+        });
+      }
+    </script>
+  </body>
+</html>
