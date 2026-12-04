@@ -1,6 +1,6 @@
 [project]
 name = "glashelder"
-version = "2.0.0"
+version = "2.1.0"
 readme = "README.md"
 description = "Experiments for the glashelder AI workflows"
 requires-python = ">=3.13,<3.14"
@@ -118,12 +118,7 @@ requires = ["uv_build>=0.9.14,<0.13"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = [
-    "prek>=0.5.7",
-    "pytest>=8.3",
-    "ruff>=0.15.1",
-    "ty>=0.0.85",
-]
+dev = ["prek>=0.5.7", "pytest>=8.3", "ruff>=0.15.1", "ty>=0.0.85"]
 notebooks = [
     "jupyter>=1.1.1",
     "ipykernel>=6.31.0",
