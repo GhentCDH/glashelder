@@ -55,7 +55,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace $(cat /skip)
 RUN --mount=type=cache,target=/root/.cache/uv \
     if [ "$TORCH" = cpu ]; then \
-      locked() { grep -A1 "^name = \"$1\"$" uv.lock | sed -n 's/^version = "\(.*\)"$/\1/p'; }; \
+      locked() { grep -A1 "^name = \"$1\"$" uv.lock | sed -n 's/^version = "\([^+"]*\)"$/\1/p'; }; \
       uv pip install --no-deps --index-url https://download.pytorch.org/whl/cpu \
         "torch==$(locked torch)" "torchvision==$(locked torchvision)"; \
     fi
