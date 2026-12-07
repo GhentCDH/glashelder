@@ -126,6 +126,17 @@ def ask_secret() -> str:
     return typed or secrets.token_urlsafe(24)
 
 
+def ask_contact(current: str | None) -> str:
+    """The address sent in the User-Agent of scrape requests. It cannot be empty."""
+    while True:
+        answer = click.prompt(
+            "Your email address (the artwork sources see it when you scrape)",
+            default=current,
+        ).strip()
+        if answer:
+            return answer
+
+
 def write_env_file(env_file: Path, secret: str) -> None:
     """Set `GLASHELDER_SECRET` in `env_file`, keeping every other line."""
     from common.fs import atomic_write
@@ -186,8 +197,8 @@ def toml_string(value: Path | str) -> str:
     return json.dumps(str(value))
 
 
-def render_toml(images: Path, layout: Layout) -> str:
-    from common.config import ImagePaths
+def render_toml(images: Path, layout: Layout, contact: str) -> str:
+    from common.config import Artscraper, ImagePaths
     from common.config_example import (
         comment,
         docstrings,
@@ -196,6 +207,7 @@ def render_toml(images: Path, layout: Layout) -> str:
     )
 
     model_doc = "\n".join(comment(docstrings()["Paths"]["artmatcher_model"]))
+    contact_doc = "\n".join(comment(docstrings()["Artscraper"]["contact"]))
     return f"""\
 # written by `glashelder setup`. Every other setting is below, commented out with
 # its default: uncomment one to change it. The secret is in .env.
@@ -216,7 +228,12 @@ cache = {toml_string(layout.image_cache)}
 glashelder = {toml_string(layout.embeddings_glashelder)}
 reference = {toml_string(layout.embeddings_reference)}
 
-{render_commented(skip={"paths"})}"""
+[artscraper]
+{contact_doc}
+contact = {toml_string(contact)}
+{unset_setting(Artscraper, "louvre_export")}
+
+{render_commented(skip={"paths", "artscraper"})}"""
 
 
 @click.command()
@@ -266,10 +283,12 @@ def setup(output: Path | None, env_file: Path | None) -> None:
     ):
         folder.mkdir(parents=True, exist_ok=True)
 
+    contact = ask_contact(current.artscraper.contact if current else None)
+
     secret = ask_secret()
     write_env_file(env_file, secret)
 
-    atomic_write(output, render_toml(images, layout))
+    atomic_write(output, render_toml(images, layout, contact))
     Config.load(output)  # fails loudly if something above produced invalid toml
 
     check_gpu()
@@ -283,6 +302,7 @@ def setup(output: Path | None, env_file: Path | None) -> None:
     table.add_row("paths.clusters", str(layout.clusters))
     table.add_row("paths.artworks", str(layout.artworks))
     table.add_row("paths.images.cache", str(layout.image_cache))
+    table.add_row("artscraper.contact", contact)
     console.print(table)
     console.print(
         "\nNext steps:\n"
