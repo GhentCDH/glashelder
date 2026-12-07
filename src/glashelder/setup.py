@@ -32,7 +32,6 @@ class Layout:
     embeddings_reference: Path
     clusters: Path
     artworks: Path
-    ml_model: Path
     image_cache: Path
 
     @classmethod
@@ -42,7 +41,6 @@ class Layout:
             embeddings_reference=data / "embeddings" / "artworks-clip.store",
             clusters=data / "clusters" / "glashelder-clip.clusters",
             artworks=data / "artworks.json.zst",
-            ml_model=data / "models" / "artmatcher.pkl",
             image_cache=data / "image-cache",
         )
 
@@ -111,9 +109,6 @@ def ask_customizations(layout: Layout) -> Layout:
         ).expanduser(),
         artworks=Path(
             click.prompt("Scraped artworks index", default=str(layout.artworks))
-        ).expanduser(),
-        ml_model=Path(
-            click.prompt("Trained matcher model", default=str(layout.ml_model))
         ).expanduser(),
         image_cache=Path(
             click.prompt("Image cache", default=str(layout.image_cache))
@@ -200,7 +195,7 @@ def render_toml(images: Path, layout: Layout) -> str:
         unset_setting,
     )
 
-    ml_model_doc = "\n".join(comment(docstrings()["Paths"]["ml_model"]))
+    model_doc = "\n".join(comment(docstrings()["Paths"]["artmatcher_model"]))
     return f"""\
 # written by `glashelder setup`. Every other setting is below, commented out with
 # its default: uncomment one to change it. The secret is in .env.
@@ -209,8 +204,8 @@ def render_toml(images: Path, layout: Layout) -> str:
 artworks = {toml_string(layout.artworks)}
 clusters = {toml_string(layout.clusters)}
 
-{ml_model_doc}
-# ml_model = {toml_string(layout.ml_model)}
+{model_doc}
+# artmatcher_model = "models/artmatcher.pkl"
 
 [paths.images]
 glashelder = {toml_string(images)}
@@ -267,7 +262,6 @@ def setup(output: Path | None, env_file: Path | None) -> None:
         layout.embeddings_glashelder.parent,
         layout.embeddings_reference.parent,
         layout.clusters.parent,
-        layout.ml_model.parent,
         layout.image_cache,
     ):
         folder.mkdir(parents=True, exist_ok=True)
@@ -288,7 +282,6 @@ def setup(output: Path | None, env_file: Path | None) -> None:
     table.add_row("paths.embeddings.reference", str(layout.embeddings_reference))
     table.add_row("paths.clusters", str(layout.clusters))
     table.add_row("paths.artworks", str(layout.artworks))
-    table.add_row("paths.ml_model", str(layout.ml_model))
     table.add_row("paths.images.cache", str(layout.image_cache))
     console.print(table)
     console.print(
