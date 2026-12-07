@@ -68,10 +68,9 @@ class Paths:
         example="glashelder/clusters/glashelder-clip.clusters"
     )
     """Clustering result of the glashelder embeddings, see `cluster cluster`."""
-    ml_model: Path | None = unset(example="glashelder/models/artmatcher.pkl")
-    """Set this when you want to train a model with `glashelder artmatcher
-    train-classifier DATASET`. It saves the trained model to this path, and the
-    labeling interface uses that model the next time it runs."""
+    artmatcher_model: Path | None = Path("./models/artmatcher.pkl")
+    """This is the path to the trained artmatcher model.
+    A pretrained one is given in `./models/artmatcher.pkl`"""
 
 
 @dataclass(slots=True)

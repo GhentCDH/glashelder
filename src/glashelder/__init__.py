@@ -134,7 +134,7 @@ def cli_defaults() -> dict:
             glashelder_embeddings=paths.embeddings.glashelder,
             reference_embeddings=paths.embeddings.reference,
             reference_images=paths.images.reference,
-            ml_model=paths.ml_model,
+            ml_model=paths.artmatcher_model,
         ),
     }
     unstir = defaults_for(settings.unstir)

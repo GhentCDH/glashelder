@@ -18,10 +18,9 @@ artworks = "artworks.json.zst"
 # Clustering result of the glashelder embeddings, see `cluster cluster`.
 # clusters = "glashelder/clusters/glashelder-clip.clusters"
 
-# Set this when you want to train a model with `glashelder artmatcher
-# train-classifier DATASET`. It saves the trained model to this path, and the
-# labeling interface uses that model the next time it runs.
-# ml_model = "glashelder/models/artmatcher.pkl"
+# This is the path to the trained artmatcher model.
+# A pretrained one is given in `./models/artmatcher.pkl`
+artmatcher_model = "models/artmatcher.pkl"
 
 [paths.images]
 # Directory holding the glass plate images.

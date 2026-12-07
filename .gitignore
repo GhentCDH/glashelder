@@ -20,6 +20,8 @@ node_modules
 *.csv
 # Cache and data files
 *.pkl
+!models/
+!models/**
 !notebooks/artmatcher/examples/trained-matcher-model.pkl
 *.rrd
 clipcluster/clustered.png
