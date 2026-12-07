@@ -127,6 +127,10 @@ concurrency = 1
 [artscraper]
 # Louvre export CSV, or a directory of them.
 # louvre_export = "data/louvre"
+# Required. Your own contact address (or project URL). Sent in the User-Agent
+# of every scrape request, as `glashelder-artscraper/<version> (<contact>)`,
+# so the sources can reach you.
+# contact = "you@example.org"
 
 [unstir]
 # Match store of `unstir match`: every score, and the last decisions.

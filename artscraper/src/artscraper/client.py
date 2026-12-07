@@ -8,14 +8,15 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from json import loads
 from typing import Any
 
 import httpx
 
+from common.config import config
 from common.throttle import Throttle
 
-USER_AGENT = "glashelder-artscraper/0.1 (sysadmin.ghentcdh@ugent.be)"
 MAX_ATTEMPTS = 3
 INITIAL_BACKOFF = 1.0
 WINDOW = 30
@@ -25,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 # httpx logs every single request at INFO, which buries the progress view
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class MissingContactError(Exception):
+    """No `artscraper.contact` is configured."""
 
 
 class RestrictedError(Exception):
@@ -81,13 +86,29 @@ class Stats:
         self.recent.append(time.monotonic())
 
 
+def user_agent() -> str:
+    """The User-Agent, built from the package version and `artscraper.contact`.
+
+    There is no default contact: every user must identify themselves to the sources.
+    """
+    contact = (config().artscraper.contact or "").strip()
+    if not contact:
+        raise MissingContactError(
+            "artscraper.contact is not set. Add your own to glashelder.toml, e.g.\n"
+            "[artscraper]\n"
+            'contact = "you@example.org"\n'
+            "or set GLASHELDER_ARTSCRAPER__CONTACT."
+        )
+    return f"glashelder-artscraper/{version('artscraper')} ({contact})"
+
+
 def make_client(concurrency: int) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         timeout=30.0,
         follow_redirects=True,
         # httpx sets Accept-Encoding to what it can actually decode; overriding it
         # with brotli or zstd hands us compressed bytes we cannot read.
-        headers={"User-Agent": USER_AGENT},
+        headers={"User-Agent": user_agent()},
         limits=httpx.Limits(max_connections=concurrency),
     )
 

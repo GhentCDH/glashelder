@@ -175,6 +175,10 @@ class Ocr:
 class Artscraper:
     louvre_export: Path | None = unset(example="data/louvre")
     """Louvre export CSV, or a directory of them."""
+    contact: str | None = unset(example="you@example.org")
+    """Required. Your own contact address (or project URL). Sent in the User-Agent
+    of every scrape request, as `glashelder-artscraper/<version> (<contact>)`,
+    so the sources can reach you."""
 
 
 @dataclass(slots=True)
