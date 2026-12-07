@@ -53,7 +53,7 @@ async def scrape(
     *,
     jsonl: Path,
     concurrency: int = 10,
-    rate: float = 5.0,
+    rate: float = 1.0,
     limit: int = 0,
     with_images: bool = True,
     report: Reporter | None = None,
@@ -148,7 +148,7 @@ async def complete(
     artworks: Path | None = None,
     everything: bool = False,
     concurrency: int = 10,
-    rate: float = 5.0,
+    rate: float = 1.0,
     report: Reporter | None = None,
 ) -> None:
     """Fill in the missing fields of the artworks a `batch-classify` run matched.

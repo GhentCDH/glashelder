@@ -121,7 +121,7 @@ class TuiView:
     help="Backend to scrape, repeatable. Defaults to all of them.",
 )
 @click.option("--concurrency", default=10, help="Requests in flight per backend")
-@click.option("--rate", default=5.0, help="Requests per second per backend")
+@click.option("--rate", default=1.0, help="Requests per second per backend")
 @click.option(
     "--limit", default=0, help="Artworks per backend to fetch, 0 for no limit"
 )
@@ -211,7 +211,7 @@ def scrape_command(backends, concurrency, rate, limit, with_images, jsonl, outpu
     help="Streamed completed artworks, also used to resume an interrupted run",
 )
 @click.option("--concurrency", default=10, help="Requests in flight per backend")
-@click.option("--rate", default=5.0, help="Requests per second per backend")
+@click.option("--rate", default=1.0, help="Requests per second per backend")
 def complete_command(results, output, artworks, everything, jsonl, concurrency, rate):
     """Fill in missing fields of the artworks a `batch-classify` run matched.
 
