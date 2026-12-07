@@ -47,10 +47,11 @@ Most other Linux, Windows or MacOS (with apple silicon) systems should be suppor
 
 **NVIDIA GPU (CUDA)**
 
-Torch comes from PyPI for everyone, no flags or per-machine edits needed. On Linux
-that is a CUDA build: with a recent enough NVIDIA driver it uses the GPU, and with
-no GPU (or an old driver) it falls back to the CPU, just slower. `uv run glashelder
-setup` checks your driver and tells you which case you are in.
+No flags or per-machine edits needed. On Linux torch comes from PyPI, and on Windows
+from PyTorch's own `cu130` index (PyPI only has CPU builds for Windows); both are
+CUDA 13 builds. With a recent enough NVIDIA driver they use the GPU, and with no GPU
+(or an old driver) they fall back to the CPU, just slower. `uv run glashelder setup`
+checks your driver and tells you which case you are in.
 
 If your driver is too old to update, you can pin an older CUDA build by hand: add
 a `[tool.uv.sources]` entry for `torch`/`torchvision` pointing at one of

@@ -39,6 +39,15 @@ embed = { workspace = true }
 ocr = { workspace = true }
 artscraper = { workspace = true }
 unstir = { workspace = true }
+# PyPI only has CPU builds of torch for Windows; take the CUDA build from PyTorch's
+# index instead, with the same CUDA version as the Linux wheels on PyPI.
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [tool.uv.workspace]
 members = [
