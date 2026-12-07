@@ -115,11 +115,49 @@ def inliers(
     return mask.ravel().astype(bool)
 
 
-def cells(points: np.ndarray, shape: tuple[int, ...], grid: int) -> int:
+def cell_set(points: np.ndarray, shape: tuple[int, ...], grid: int) -> frozenset[int]:
+    """The cells of a grid x grid grid over the image that hold a point: the
+    area of the image that `points` cover."""
     height, width = shape[:2]
     x = np.minimum((points[:, 0] / width * grid).astype(int), grid - 1)
     y = np.minimum((points[:, 1] / height * grid).astype(int), grid - 1)
-    return len(np.unique(y * grid + x))
+    return frozenset((y * grid + x).tolist())
+
+
+def cells(points: np.ndarray, shape: tuple[int, ...], grid: int) -> int:
+    return len(cell_set(points, shape, grid))
+
+
+def central(points: np.ndarray, shape: tuple[int, ...], middle: float) -> np.ndarray:
+    """Which `points` are in the middle `middle` part of the image width. A
+    reference photo is about the object in its centre; its neighbours are at
+    the sides."""
+    width = shape[1]
+    x = points[:, 0]
+    return (x >= width * (1 - middle) / 2) & (x <= width * (1 + middle) / 2)
+
+
+def scored(
+    pts_a: np.ndarray,
+    pts_b: np.ndarray,
+    shape_a: tuple[int, ...],
+    shape_b: tuple[int, ...],
+    settings: Settings,
+) -> tuple[dict, np.ndarray]:
+    """The scores of `geometry`, and the fundamental matrix inlier mask they
+    come from (the fit is random, so fitting again gives other inliers)."""
+    f = inliers(pts_a, pts_b, settings, fundamental=True)
+    h = inliers(pts_a, pts_b, settings, fundamental=False)
+    scores = {
+        "matches": len(pts_a),
+        "f_inliers": int(f.sum()),
+        "h_inliers": int(h.sum()),
+        "cells": min(
+            cells(pts_a[f], shape_a, settings.grid),
+            cells(pts_b[f], shape_b, settings.grid),
+        ),
+    }
+    return scores, f
 
 
 def geometry(
@@ -131,14 +169,4 @@ def geometry(
 ) -> dict:
     """The scores of one matched pair. `cells` is over the fundamental matrix
     inliers, the lower of the two images."""
-    f = inliers(pts_a, pts_b, settings, fundamental=True)
-    h = inliers(pts_a, pts_b, settings, fundamental=False)
-    return {
-        "matches": len(pts_a),
-        "f_inliers": int(f.sum()),
-        "h_inliers": int(h.sum()),
-        "cells": min(
-            cells(pts_a[f], shape_a, settings.grid),
-            cells(pts_b[f], shape_b, settings.grid),
-        ),
-    }
+    return scored(pts_a, pts_b, shape_a, shape_b, settings)[0]

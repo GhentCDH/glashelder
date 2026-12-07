@@ -463,6 +463,33 @@ def precompute(
     "photos/), kept apart from verified labels",
 )
 @rule_options
+@click.option(
+    "--overlap",
+    default=0.5,
+    show_default=True,
+    help="Share of the smaller area two candidates must share to compete; "
+    "candidates on separate parts of the photo can all match",
+)
+@click.option(
+    "--middle",
+    default=0.4,
+    show_default=True,
+    help="Middle part of a reference photo width that counts as its centre; "
+    "a candidate claims the part of the photo where those points land",
+)
+@click.option(
+    "--min-centred",
+    default=0.2,
+    show_default=True,
+    help="Least share of a candidate's points in the centre of its own photo; "
+    "below it, it only matches a neighbour at the side of that photo",
+)
+@click.option(
+    "--area-grid",
+    default=16,
+    show_default=True,
+    help="Areas are cells of an N x N grid over the photo",
+)
 @serve_options(5005)
 def lookup(
     store: Path | None,
@@ -476,6 +503,10 @@ def lookup(
     min_f: int,
     min_ratio: float,
     margin: int,
+    overlap: float,
+    middle: float,
+    min_centred: float,
+    area_grid: int,
     **server,
 ):
     """A web page that finds the building in an uploaded photo.
@@ -515,7 +546,15 @@ def lookup(
         sources,
         top_k=top_k,
         show=show,
-        rule=Rule(min_f=min_f, min_ratio=min_ratio, margin=margin),
+        rule=Rule(
+            min_f=min_f,
+            min_ratio=min_ratio,
+            margin=margin,
+            overlap=overlap,
+            middle=middle,
+            min_centred=min_centred,
+            area_grid=area_grid,
+        ),
         settings=Settings(),
         store=Path(store) if store else None,
     )

@@ -27,9 +27,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from common import images
 from common.fs import atomic_write
 
-from .decide import Rule, decide, provenance, ratio
+from .decide import Rule, decide, decide_parts, provenance, ratio
 from .features import Features, location
-from .match import Matcher, Settings, geometry, grayscale, points, prepare
+from .match import Matcher, Settings, cell_set, central, grayscale, points, prepare
+from .match import scored as score
 from .poses import Pair, View, focal_35mm, scene
 from .poses import relative as pose
 from .store import relative
@@ -85,6 +86,17 @@ def reason(best: dict, rule: Rule, *, many: int | None = None) -> str:
             f"{many} {images} this building: at least {rule.min_f} matched points "
             f"and {rule.min_ratio:.0%} of them fit one 3D geometry"
         )
+    if best["decision"] == "match" and best.get("how") == "alone":
+        return (
+            f"{best['f_inliers']} matched points fit one 3D geometry, "
+            "and no other candidate claims the same part of the photo"
+        )
+    if best.get("how") == "edge":
+        return (
+            f"the best candidate matches only at the side of its own photo "
+            f"({best['centred']:.0%} of its points in the centre): a neighbour "
+            "of the building that photo is about"
+        )
     if best["decision"] == "match":
         return (
             f"{best['f_inliers']} matched points fit one 3D geometry, "
@@ -104,6 +116,19 @@ def reason(best: dict, rule: Rule, *, many: int | None = None) -> str:
         f"the best candidate is only {best['margin']} points ahead of the next, "
         f"a match needs {rule.margin}: two buildings look alike"
     )
+
+
+def buildings(verdicts: list[dict], rule: Rule) -> str:
+    """Why the candidates are, or are not, matches, in words. One verdict per
+    part of the photo, from `decide.decide_parts`."""
+    matched = [v for v in verdicts if v["decision"] == "match"]
+    if len(matched) > 1:
+        return (
+            f"{len(matched)} buildings in this photo, each on its own part: "
+            f"at least {rule.min_f} matched points and {rule.min_ratio:.0%} of "
+            "them fit one 3D geometry"
+        )
+    return reason(matched[0] if matched else verdicts[0], rule)
 
 
 VERDICTS = ("same", "different")
@@ -181,6 +206,8 @@ class Feedback:
                         "h_inliers",
                         "cells",
                         "ratio",
+                        "centred",
+                        "group",
                     )
                 },
             }
@@ -285,6 +312,7 @@ class Lookup:
         )
         scored: list[dict[str, Any]] = []
         kept: dict[int, tuple] = {}
+        areas: dict[int, dict[str, frozenset[int]]] = {}
         for rank, (row, similarity) in enumerate(
             zip(rows, similarities[0].tolist(), strict=True)
         ):
@@ -297,7 +325,13 @@ class Lookup:
             found = self.matcher.pairs(features, theirs)
             pts, pts_theirs = points(features, found[:, 0]), points(theirs, found[:, 1])
             kept[row] = (pts, pts_theirs, found[:, 0], shape)
-            scores = geometry(pts, pts_theirs, image.shape, shape, self.settings)
+            scores, fit = score(pts, pts_theirs, image.shape, shape, self.settings)
+            mine, middle = pts[fit], central(pts_theirs[fit], shape, self.rule.middle)
+            grid = self.rule.area_grid
+            areas[row] = {
+                "area": cell_set(mine, image.shape, grid),
+                "subject": cell_set(mine[middle], image.shape, grid),
+            }
             scored.append(
                 {
                     "plate": "query",
@@ -307,10 +341,12 @@ class Lookup:
                     "similarity": round(float(similarity), 3),
                     **scores,
                     "ratio": round(ratio(scores), 3),
+                    "centred": round(float(middle.mean()) if len(middle) else 0.0, 3),
                 }
             )
 
         top = sorted(scored, key=lambda s: -s["f_inliers"])[: self.show]
+        group_of: dict[str, int] = {}
         if not scored:
             matches, explained = set(), "no candidate could be read"
         elif collection.source.many:
@@ -318,9 +354,15 @@ class Lookup:
             best = decide(scored, self.rule)[0]
             explained = reason(best, self.rule, many=len(matches))
         else:
-            best = decide(scored, self.rule)[0]
-            matches = {best["reference"]} if best["decision"] == "match" else set()
-            explained = reason(best, self.rule)
+            parts = decide_parts([{**s, **areas[s["row"]]} for s in scored], self.rule)
+            verdicts = [verdict for _, verdict in parts]
+            matches = {v["reference"] for v in verdicts if v["decision"] == "match"}
+            explained = buildings(verdicts, self.rule)
+            group_of = {
+                s["reference"]: index
+                for index, (group, _) in enumerate(parts)
+                for s in group
+            }
         poses = [
             found
             for reference in matches
@@ -337,6 +379,7 @@ class Lookup:
                     **s,
                     **collection.describe(s["row"]),
                     "is_match": s["reference"] in matches,
+                    "group": group_of.get(s["reference"]),
                 }
                 for s in top
             ],

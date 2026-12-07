@@ -122,7 +122,8 @@
           const node = $("collection").content.cloneNode(true);
           const verdict = node.querySelector(".verdict");
           verdict.classList.add(collection.match ? "bg-emerald-700" : "bg-neutral-600");
-          const count = collection.matches > 1 ? ` (${collection.matches} images)` : "";
+          const things = collection.key === "plates" ? "images" : "buildings";
+          const count = collection.matches > 1 ? ` (${collection.matches} ${things})` : "";
           node.querySelector("h2").textContent =
             `${collection.title}: ${collection.match ? "MATCH" + count : "NO MATCH"}`;
           node.querySelector(".reason").textContent = collection.reason;
@@ -140,6 +141,7 @@
             item.querySelector(".place").textContent = c.location || "";
             item.querySelector(".scores").textContent =
               `${c.f_inliers} points fit (${Math.round(c.ratio * 100)}%), ` +
+              `${Math.round(c.centred * 100)}% centred, ` +
               `similarity ${c.similarity.toFixed(2)}`;
             if (c.uri) {
               const uri = item.querySelector(".uri");
