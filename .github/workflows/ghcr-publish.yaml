@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   schedule:
-    - cron: '0 3 * * 1' 
+    - cron: '10 37 * * 1' 
   workflow_dispatch:
     inputs:
       rebuild:
